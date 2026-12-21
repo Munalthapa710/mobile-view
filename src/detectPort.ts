@@ -1,32 +1,16 @@
-import * as net from 'node:net';
-import { COMMON_PORTS } from './detectFramework';
+import { COMMON_PORTS, Framework, getFrameworkDefaultPort } from './detectFramework';
+import { checkReachability } from './checkReachable';
 
-export function isPortReachable(port: number, host: string = '127.0.0.1', timeout: number = 1500): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = new net.Socket();
-    let resolved = false;
-
-    const done = (result: boolean) => {
-      if (!resolved) {
-        resolved = true;
-        socket.destroy();
-        resolve(result);
-      }
-    };
-
-    socket.setTimeout(timeout);
-    socket.on('connect', () => done(true));
-    socket.on('timeout', () => done(false));
-    socket.on('error', () => done(false));
-
-    socket.connect(port, host);
-  });
-}
-
-export async function scanCommonPorts(): Promise<number | null> {
-  for (const port of COMMON_PORTS) {
-    const reachable = await isPortReachable(port);
-    if (reachable) return port;
+export async function detectPort(framework: Framework, lanIp: string, protocol: string,
+  explicitPort?: number, check = checkReachability) {
+  const preferred = getFrameworkDefaultPort(framework);
+  const ports = explicitPort !== undefined ? [explicitPort]
+    : [...new Set([preferred, ...COMMON_PORTS])];
+  for (const port of ports) {
+    if (port === null) continue;
+    const status = await check(port, lanIp, protocol);
+    if (status.reachable || status.localhostBound) return { port, ...status };
   }
-  return null;
+  const target = explicitPort ? ` on port ${explicitPort}` : ' on common ports';
+  throw new Error(`No local ${protocol.slice(0, -1).toUpperCase()} server responded${target}. Check your server and --port or --url.`);
 }

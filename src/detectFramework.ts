@@ -13,7 +13,8 @@ export function detectFramework(cwd: string): Framework {
   const pkgPath = path.join(cwd, 'package.json');
   let pkg: Record<string, any>;
   try {
-    pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+    pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8').replace(/^\uFEFF/, ''));
+    if (!pkg || typeof pkg !== 'object') return null;
   } catch {
     return null;
   }

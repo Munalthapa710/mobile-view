@@ -1,42 +1,24 @@
-import * as os from 'node:os';
+import { networkInterfaces } from 'node:os';
+import { isIP } from 'node:net';
 
-export function getLocalIp(): string | null {
-  const interfaces = os.networkInterfaces();
-
-  const candidates: { ip: string; netmask: string | undefined }[] = [];
-
-  for (const name of Object.keys(interfaces)) {
-    const addrs = interfaces[name];
-    if (!addrs) continue;
-
-    for (const addr of addrs) {
-      if (addr.family === 'IPv4' && !addr.internal) {
-        candidates.push({ ip: addr.address, netmask: addr.netmask });
-      }
+export function getLocalIp(requested?: string, interfaces = networkInterfaces()): string {
+  const candidates: { ip: string; score: number }[] = [];
+  for (const [name, addresses] of Object.entries(interfaces)) {
+    const virtual = /virtual|vmware|vbox|vethernet|docker|wsl|vpn|tailscale|wireguard|^(utun|tun|tap|wg|veth|br-)/i.test(name);
+    for (const { address, internal } of addresses ?? []) {
+      const family = isIP(address);
+      if (internal || !family || /^(169\.254\.|127\.|fe[89ab]|::1$)/i.test(address)) continue;
+      const privateIp = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|f[cd])/i.test(address);
+      const score = (virtual ? -10 : 0) + (family === 4 ? 2 : 0) + (privateIp ? 1 : 0);
+      candidates.push({ ip: address, score });
     }
   }
-
-  if (candidates.length === 0) {
-    return null;
+  if (requested !== undefined) {
+    if (!candidates.some(c => c.ip === requested)) {
+      throw new Error('--ip must be a LAN address assigned to this computer.');
+    }
+    return requested;
   }
-
-  const commonPrefixes = ['192.168.', '10.', '172.'];
-  const scored = candidates.map((c) => {
-    let score = 0;
-    for (const prefix of commonPrefixes) {
-      if (c.ip.startsWith(prefix)) {
-        score++;
-      }
-    }
-    if (c.netmask) {
-      const parts = c.netmask.split('.').map(Number);
-      const bits = parts.reduce((acc, p) => acc + p.toString(2).split('1').length - 1, 0);
-      if (bits >= 24) score += 2;
-    }
-    return { ip: c.ip, score };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-
-  return scored[0].ip;
+  if (!candidates.length) throw new Error('No LAN address found. Connect to Wi-Fi or Ethernet.');
+  return candidates.sort((a, b) => b.score - a.score)[0].ip;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command } from 'commander';
+import { Command, InvalidArgumentError, Option } from 'commander';
 import { run } from './index';
 
 const program = new Command();
@@ -7,10 +7,16 @@ const program = new Command();
 program
   .name('web-phone-preview')
   .description('Generate a QR code for your local dev server to preview on mobile')
-  .version('1.0.0')
-  .option('-p, --port <number>', 'specify the port your dev server is running on', parseInt)
+  .version(require('../package.json').version)
+  .addOption(new Option('-p, --port <number>', 'dev server port').conflicts('url').argParser(value => {
+    if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
+      throw new InvalidArgumentError('Expected a port from 1 to 65535.');
+    }
+    return Number(value);
+  }))
   .option('-u, --url <url>', 'specify the full local URL (e.g. http://localhost:3000)')
-  .option('-f, --framework <name>', 'specify the framework: vite, next, cra')
+  .addOption(new Option('-f, --framework <name>', 'specify the framework').choices(['vite', 'next', 'cra']))
+  .option('--ip <address>', 'select a LAN address assigned to this computer')
   .option('--copy', 'copy the phone URL to clipboard')
   .option('--json', 'output result as JSON')
   .option('--no-qr', 'only print the phone URL, no QR code')
@@ -26,6 +32,6 @@ const options = {
 };
 
 run(options).catch((err: Error) => {
-  console.error(err.message);
-  process.exit(1);
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
 });
